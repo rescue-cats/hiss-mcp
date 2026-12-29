@@ -1,0 +1,13 @@
+.git
+.gitignore
+target/
+dist/
+docs/
+.agents/
+benchmarks/
+examples/
+.env
+.env.*
+*.log
+*.swp
+.DS_Store

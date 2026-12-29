@@ -1,0 +1,43 @@
+[package]
+name = "hiss-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+description = "Local log ingestion, stack-trace collapsing, and anomaly-slicing MCP server"
+
+[[bin]]
+name = "hiss-mcp"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+hiss-domain.workspace = true
+hiss-engine.workspace = true
+hiss-adapters.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+http.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+tempfile.workspace = true

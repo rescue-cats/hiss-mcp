@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hiss-domain",
+    "crates/hiss-engine",
+    "crates/hiss-adapters",
+    "crates/hiss-mcp",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rescue-cats/hiss-mcp"
+readme = "README.md"
+keywords = ["mcp", "logs", "docker", "containers", "observability"]
+categories = ["command-line-utilities", "development-tools::debugging"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+
+[workspace.dependencies]
+hiss-domain = { path = "crates/hiss-domain" }
+hiss-engine = { path = "crates/hiss-engine" }
+hiss-adapters = { path = "crates/hiss-adapters" }
+
+anyhow = "1.0"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+bytes = "1.10"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+glob = "0.3"
+globset = "0.4"
+http = "1.3"
+http-body-util = "0.1"
+hyper = { version = "1.6", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+regex = "1.11"
+rmcp = { version = "3.17", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+schemars = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.45", features = ["full"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2.5"
+tempfile = "3.19"

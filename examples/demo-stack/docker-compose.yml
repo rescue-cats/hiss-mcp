@@ -1,0 +1,176 @@
+name: hiss-demo
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  api-gateway:
+    image: alpine:3.21
+    container_name: hiss-demo-api-gateway
+    logging: *default-logging
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+        # Cross-service failing request (ingress start)
+        echo "{\"timestamp\":\"$$(now)\",\"level\":\"INFO\",\"service\":\"api-gateway\",\"trace_id\":\"tr-demo-9001\",\"method\":\"POST\",\"path\":\"/v1/checkout\",\"order_id\":\"ord-9001\",\"msg\":\"received checkout request\"}"
+        sleep 2
+        echo "{\"timestamp\":\"$$(now)\",\"level\":\"ERROR\",\"service\":\"api-gateway\",\"trace_id\":\"tr-demo-9001\",\"status\":504,\"latency_ms\":2041,\"authorization\":\"Bearer tok_demo_gateway_secret_7721\",\"msg\":\"checkout failed with 504 Gateway Timeout\"}" >&2
+
+        while true; do
+          i=$$((i + 1))
+          ts="$$(now)"
+          # Healthcheck noise (suppressed by hiss-mcp)
+          echo "$$ts INFO GET /healthz 200 1ms ua=ELB-HealthChecker/2.0"
+          echo "$$ts INFO GET /readyz 200 1ms ua=kube-probe/1.31"
+          # Repeated pino JSON Node/TS V8 stack trace + embedded secret
+          if [ $$((i % 2)) -eq 0 ] && [ "$$i" -le 30 ]; then
+            echo "{\"level\":50,\"time\":\"$$ts\",\"service\":\"api-gateway\",\"req_id\":\"req-js-$$i\",\"authorization\":\"Bearer tok_demo_gateway_secret_7721\",\"msg\":\"tax calculation failed\",\"err\":{\"type\":\"TypeError\",\"message\":\"Cannot read properties of undefined (reading 'rate') for region=EU-$$i\",\"stack\":\"TypeError: Cannot read properties of undefined (reading 'rate')\n    at calculateTax (/app/src/tax/calculator.ts:64:19)\n    at applyCartRules (/app/src/tax/cart.ts:112:11)\n    at Layer.handle (/app/node_modules/express/lib/router/layer.js:95:5)\n    at processTicksAndRejections (node:internal/process/task_queues:95:5)\"}}" >&2
+          fi
+          sleep 1
+        done
+
+  billing-py:
+    image: alpine:3.21
+    container_name: hiss-demo-billing-py
+    logging: *default-logging
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+        sleep 1
+        echo "$$(now) WARN service=billing-py trace_id=tr-demo-9001 order_id=ord-9001 msg=\"retrying invoice settlement against psp-br-east\" STRIPE_API_KEY=sk_live_demo_billing_secret_4410" >&2
+
+        while true; do
+          i=$$((i + 1))
+          ts="$$(now)"
+          echo "$$ts INFO service=billing-py invoice_id=inv-$$((1000 + i)) status=queued msg=\"polling billing queue\""
+          # Repeated Python chained traceback (collapses into 1 cluster with app-only frames)
+          if [ $$((i % 2)) -eq 0 ] && [ "$$i" -le 30 ]; then
+            cat >&2 <<EOF
+        $$ts ERROR service=billing-py trace_id=tr-py-$$i STRIPE_API_KEY=sk_live_demo_billing_secret_4410 unhandled exception finalizing invoice inv-$$((1000 + i))
+        Traceback (most recent call last):
+          File "/app/src/billing/db_pool.py", line 49, in acquire_conn
+            return self._pool.getconn(timeout=2.0)
+          File "/usr/local/lib/python3.12/site-packages/psycopg_pool/pool.py", line 812, in getconn
+            raise PoolTimeout("couldn't get a connection after 2.00 sec")
+        psycopg.OperationalError: connection pool exhausted for billing_rw (active=32/32)
+
+        During handling of the above exception, another exception occurred:
+
+        Traceback (most recent call last):
+          File "/app/src/billing/invoice.py", line 118, in finalize_invoice
+            raise BillingError(f"failed to persist invoice inv-$$((1000 + i))")
+        billing.errors.BillingError: failed to persist invoice inv-$$((1000 + i))
+        EOF
+          fi
+          sleep 1
+        done
+
+  ledger-go:
+    image: alpine:3.21
+    container_name: hiss-demo-ledger-go
+    logging: *default-logging
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+        sleep 1
+        echo "{\"timestamp\":\"$$(now)\",\"level\":\"ERROR\",\"service\":\"ledger-go\",\"correlation_id\":\"tr-demo-9001\",\"order_id\":\"ord-9001\",\"provider\":\"psp-br-east\",\"timeout_ms\":2000,\"msg\":\"ledger reservation timed out (circuit breaker OPEN)\"}" >&2
+
+        while true; do
+          i=$$((i + 1))
+          ts="$$(now)"
+          echo "$$ts INFO service=ledger-go msg=\"processed settlement batch\" batch_id=b-$$i latency_ms=14"
+          # Repeated Go SIGSEGV panic with volatile goroutine IDs and hex pointers
+          if [ $$((i % 2)) -eq 0 ] && [ "$$i" -le 30 ]; then
+            hex=$$(printf '%02x' $$((i % 250)))
+            cat >&2 <<EOF
+        $$ts ERROR panic: runtime error: invalid memory address or nil pointer dereference
+        [signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x8a4b2$$hex]
+
+        goroutine $$((100 + i)) [running]:
+        github.com/acme/ledger/internal/tx.(*Engine).Commit(0xc0001a20$$hex, {0x12$$hex, 0xc0000b40$$hex})
+        	/app/internal/tx/engine.go:203 +0x14$$hex
+        github.com/acme/ledger/internal/http.HandleCommit(0xc0004410$$hex)
+        	/app/internal/http/handler.go:74 +0x8$$hex
+        net/http.HandlerFunc.ServeHTTP(0xc000123400)
+        	/usr/local/go/src/net/http/server.go:2136 +0x29
+        EOF
+          fi
+          sleep 1
+        done
+
+  checkout-rs:
+    image: alpine:3.21
+    container_name: hiss-demo-checkout-rs
+    logging: *default-logging
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+        # Quiet baseline before precursor + burst
+        for b in 1 2 3 4 5; do
+          ts="$$(now)"
+          echo "$$ts INFO GET /healthz 200 OK"
+          echo "$$ts INFO service=checkout-rs msg=\"checkout worker healthy\" queue_depth=2"
+          sleep 1
+        done
+
+        # Precursor event right before anomaly burst
+        echo "$$(now) WARN service=checkout-rs msg=\"config hot-reload applied\" rev=482 max_pool_conns=2" >&2
+        sleep 1
+        echo "$$(now) ERROR service=checkout-rs trace_id=tr-demo-9001 order_id=ord-9001 msg=\"rolling back tentative order after downstream ledger timeout\"" >&2
+
+        # Sharp burst of identical Rust 1.73+ panics (collapses + triggers anomaly burst)
+        for p in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          ts="$$(now)"
+          cat >&2 <<EOF
+        $$ts ERROR thread 'tokio-worker-$$p' panicked at crates/checkout/src/shard_router.rs:88:12:
+        shard pool exhausted for key shard-$$p (max_pool_conns=2) url=postgres://app:hunter2demo@db:5432/checkout
+        stack backtrace:
+           0: rust_begin_unwind
+                     at /rustc/1.100.1/library/std/src/panicking.rs:645:5
+           1: checkout::shard_router::pick_shard
+                     at ./crates/checkout/src/shard_router.rs:88:12
+           2: checkout::service::reserve_order
+                     at ./crates/checkout/src/service.rs:141:9
+           3: tokio::runtime::task::raw::poll
+                     at /usr/local/cargo/registry/src/tokio-1.45.0/src/runtime/task/raw.rs:201:18
+        EOF
+        done
+
+        # Keep container alive with steady heartbeats for live watch_source testing
+        while true; do
+          i=$$((i + 1))
+          ts="$$(now)"
+          echo "$$ts INFO GET /healthz 200 OK"
+          echo "$$ts INFO service=checkout-rs msg=\"heartbeat\" tick=$$i"
+          sleep 2
+        done
+
+  media-worker:
+    image: alpine:3.21
+    container_name: hiss-demo-media-worker
+    restart: "no"
+    logging: *default-logging
+    command:
+      - sh
+      - -c
+      - |
+        now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
+        echo "$$(now) INFO service=media-worker trace_id=tr-demo-9001 msg_id=msg-demo-991042 filename=corrupt_scan_4k.tiff dimensions=65535x65535 msg=\"decoding uploaded TIFF\""
+        sleep 1
+        echo "$$(now) ERROR service=media-worker trace_id=tr-demo-9001 msg_id=msg-demo-991042 msg=\"fatal buffer allocation failed (17179869184 bytes) - simulating OOM exit 137\"" >&2
+        exit 137
