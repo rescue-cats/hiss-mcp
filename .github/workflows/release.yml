@@ -100,6 +100,7 @@ jobs:
       - name: Download all binary archives
         uses: actions/download-artifact@v4
         with:
+          pattern: binary-*
           path: release-assets
           merge-multiple: true
 
