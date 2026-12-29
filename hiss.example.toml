@@ -1,0 +1,60 @@
+# hiss-mcp layered configuration example (ADR-0006)
+# Precedence: defaults -> /etc/hiss-mcp/config.toml -> ~/.config/hiss-mcp/config.toml -> ./hiss.toml -> HISS_* env -> CLI flags
+
+[session]
+default_window_secs = 900          # 15 minutes
+default_max_lines = 10000
+max_snapshot_memory_bytes = 67108864  # 64 MiB LRU cap
+watch_ring_capacity_events = 5000
+watch_ring_max_bytes = 8388608     # 8 MiB per watched source
+max_auto_sources = 12              # Max sources auto-discovered when `sources` is omitted
+fetch_concurrency = 6              # Max concurrent adapter fetches per multi-source query
+
+[tokens]
+compact_budget = 900
+balanced_budget = 2000
+verbose_budget = 6000
+
+[docker]
+# Omit `socket_path` to auto-detect UDS (`HISS_DOCKER_SOCKET`, `DOCKER_HOST=unix://`,
+# rootless `/run/user/$UID/docker.sock`, macOS Docker Desktop/Colima/OrbStack, `/var/run/docker.sock`):
+# socket_path = "/var/run/docker.sock"
+# allow_containers = ["api-*", "worker-*"]
+# deny_containers = ["vault*"]
+# allow_compose_projects = ["my-app"]
+# Built-in ordered relative glob patterns for workspace Compose auto-discovery:
+# compose_files = [
+#   "compose.{yaml,yml}",
+#   "docker-compose.{yaml,yml}",
+#   "compose.local.{yaml,yml}",
+#   "docker-compose.local.{yaml,yml}",
+#   "docker/compose.{yaml,yml}",
+#   "docker/docker-compose.{yaml,yml}",
+#   "docker/compose.local.{yaml,yml}",
+#   "docker/docker-compose.local.{yaml,yml}",
+# ]
+# Append extra workspace Compose patterns without replacing the built-in defaults:
+# extra_compose_files = ["deploy/compose.*.{yaml,yml}"]
+
+[files]
+# By default, only paths inside the current working directory are allowed.
+# Add extra directories explicitly here:
+allowed_roots = []
+# Additional glob patterns to block on top of the built-in sensitive-path denylist:
+extra_deny_patterns = []
+
+[redaction]
+enabled = true
+# Extra custom regex patterns to redact:
+# custom_patterns = ["(?i)internal_secret=[A-Za-z0-9_-]+"]
+# Field names explicitly exempt from key-based redaction:
+# exempt_keys = ["token_count", "max_tokens"]
+
+[noise]
+# Suppress noisy healthcheck / keepalive lines (reported transparently in summary counts)
+suppress_healthchecks = true
+# custom_drop_patterns = ["^GET /ping 200"]
+
+[trace]
+# Extra regex patterns with a capture group for custom trace IDs in plain text logs:
+# custom_patterns = ["req#([a-f0-9-]{8,36})"]

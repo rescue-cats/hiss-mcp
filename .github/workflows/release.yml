@@ -1,0 +1,163 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  verify:
+    name: Verify tests, supply-chain audit & ADRs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Run fmt, clippy, and workspace tests (--locked)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: test
+          load: false
+          cache-from: type=gha
+
+      - name: Run cargo-audit and cargo-deny
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: audit
+          load: false
+          cache-from: type=gha
+
+      - name: Verify ADRs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/adrust
+          curl -fsSL "https://github.com/rescue-cats/adrust-mcp/releases/download/v1.1.0/adrust-mcp-x86_64-unknown-linux-musl.tar.gz" -o /tmp/adrust/adrust-mcp.tar.gz
+          tar -xzf /tmp/adrust/adrust-mcp.tar.gz -C /tmp/adrust
+          sudo install -m 0755 /tmp/adrust/adrust-mcp /usr/local/bin/adrust-mcp
+          adrust-mcp lint --format human
+          adrust-mcp verify --deny-warnings --format human
+
+  build-binaries:
+    name: Build static musl binary (${{ matrix.target }})
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            target: x86_64-unknown-linux-musl
+          - platform: linux/arm64
+            target: aarch64-unknown-linux-musl
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Export static binary via Docker Buildx
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: export-bin
+          platforms: ${{ matrix.platform }}
+          outputs: type=local,dest=./dist-${{ matrix.target }}
+          cache-from: type=gha
+
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          ARCHIVE="hiss-mcp-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz"
+          cp LICENSE-MIT LICENSE-APACHE README.md hiss.example.toml "dist-${{ matrix.target }}/"
+          tar -czf "${ARCHIVE}" -C "dist-${{ matrix.target }}" hiss-mcp LICENSE-MIT LICENSE-APACHE README.md hiss.example.toml
+          mkdir -p artifacts
+          mv "${ARCHIVE}" artifacts/
+
+      - name: Upload binary archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: artifacts/*.tar.gz
+
+  publish-github-release:
+    name: Publish GitHub Release & SHA256SUMS
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all binary archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.tar.gz
+            release-assets/SHA256SUMS
+
+  publish-ghcr:
+    name: Publish multi-arch GHCR runtime image
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ !contains(github.ref, '-') }}
+
+      - name: Build and push multi-arch runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
