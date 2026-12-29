@@ -30,8 +30,8 @@ jobs:
           context: .
           target: test
           load: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=test
+          cache-to: type=gha,mode=max,scope=test
 
       - name: Run cargo-audit and cargo-deny supply-chain checks
         uses: docker/build-push-action@v6
@@ -39,7 +39,8 @@ jobs:
           context: .
           target: audit
           load: false
-          cache-from: type=gha
+          cache-from: type=gha,scope=audit
+          cache-to: type=gha,mode=max,scope=audit
 
       - name: Smoke-build runtime container image
         uses: docker/build-push-action@v6
@@ -48,7 +49,8 @@ jobs:
           target: runtime
           tags: hiss-mcp:ci
           load: true
-          cache-from: type=gha
+          cache-from: type=gha,scope=runtime-amd64
+          cache-to: type=gha,mode=max,scope=runtime-amd64
 
       - name: Verify runtime binary doctor and version
         run: |

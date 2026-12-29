@@ -26,7 +26,8 @@ jobs:
           context: .
           target: test
           load: false
-          cache-from: type=gha
+          cache-from: type=gha,scope=test
+          cache-to: type=gha,mode=max,scope=test
 
       - name: Run cargo-audit and cargo-deny
         uses: docker/build-push-action@v6
@@ -34,7 +35,8 @@ jobs:
           context: .
           target: audit
           load: false
-          cache-from: type=gha
+          cache-from: type=gha,scope=audit
+          cache-to: type=gha,mode=max,scope=audit
 
       - name: Verify ADRs
         run: |
@@ -55,8 +57,10 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
+            arch: amd64
             target: x86_64-unknown-linux-musl
           - platform: linux/arm64
+            arch: arm64
             target: aarch64-unknown-linux-musl
     steps:
       - name: Checkout repository
@@ -75,7 +79,8 @@ jobs:
           target: export-bin
           platforms: ${{ matrix.platform }}
           outputs: type=local,dest=./dist-${{ matrix.target }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=runtime-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=runtime-${{ matrix.arch }}
 
       - name: Package tarball
         run: |
@@ -160,5 +165,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=runtime-amd64
+            type=gha,scope=runtime-arm64
+          cache-to: type=gha,mode=max,scope=runtime-multiarch

@@ -12,22 +12,19 @@ COPY crates ./crates
 RUN cargo chef prepare --recipe-path recipe.json
 
 # Stage 2: Build statically-linked musl release binary (--locked, ADR-0007, ADR-0012)
+# NOTE: Do NOT mount `--mount=type=cache` over `/app/target` or `/usr/local/cargo/registry`
+# in `cargo-chef` stages; BuildKit `type=gha` exports image layers (not cache mounts), so
+# keeping cooked deps in the `cargo chef cook` layer makes CI and local rebuilds hit cache.
 FROM chef AS builder
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static"
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static"
 COPY --from=planner /app/recipe.json recipe.json
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
-    TARGET="$(rustc -vV | awk '/^host:/ {print $2}')" && \
+RUN TARGET="$(rustc -vV | awk '/^host:/ {print $2}')" && \
     cargo chef cook --release --target "$TARGET" --recipe-path recipe.json
 
 COPY Cargo.toml Cargo.lock README.md ./
 COPY crates ./crates
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
-    TARGET="$(rustc -vV | awk '/^host:/ {print $2}')" && \
+RUN TARGET="$(rustc -vV | awk '/^host:/ {print $2}')" && \
     cargo build --release --locked --target "$TARGET" --bin hiss-mcp && \
     cp "/app/target/$TARGET/release/hiss-mcp" /usr/local/bin/hiss-mcp && \
     strip /usr/local/bin/hiss-mcp
@@ -36,33 +33,26 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM chef AS test
 RUN rustup component add rustfmt clippy
 COPY --from=planner /app/recipe.json recipe.json
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
-    cargo chef cook --tests --recipe-path recipe.json
+RUN cargo chef cook --tests --recipe-path recipe.json && \
+    cargo chef cook --clippy --all-targets --recipe-path recipe.json
 
 COPY Cargo.toml Cargo.lock README.md ./
 COPY crates ./crates
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
-    cargo fmt --all -- --check && \
+RUN cargo fmt --all -- --check && \
     cargo clippy --locked --workspace --all-targets -- -D warnings && \
     cargo test --locked --workspace
 
 # Stage 4: Supply-Chain Auditing (cargo-audit + cargo-deny, ADR-0012)
 FROM chef AS audit
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates git
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/tmp/audit-target \
     CARGO_TARGET_DIR=/tmp/audit-target cargo install --locked cargo-audit cargo-deny
-RUN apk add --no-cache git
 
 COPY Cargo.toml Cargo.lock deny.toml README.md ./
 COPY crates ./crates
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/tmp/advisory-cache \
+RUN --mount=type=cache,target=/tmp/advisory-cache \
     cargo audit --db /tmp/advisory-cache/advisory-db && \
     cargo deny check
 
