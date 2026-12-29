@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, develop]
   push:
-    branches: [develop, "release/**", "hotfix/**"]
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -65,9 +65,10 @@ jobs:
       - name: Install adrust-mcp 1.1.0
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/rescue-cats/adrust-mcp/releases/download/v1.1.0/adrust-mcp-v1.1.0-x86_64-unknown-linux-musl.tar.gz" -o /tmp/adrust-mcp.tar.gz
-          tar -xzf /tmp/adrust-mcp.tar.gz -C /tmp
-          install -m 0755 /tmp/adrust-mcp /usr/local/bin/adrust-mcp
+          mkdir -p /tmp/adrust
+          curl -fsSL "https://github.com/rescue-cats/adrust-mcp/releases/download/v1.1.0/adrust-mcp-x86_64-unknown-linux-musl.tar.gz" -o /tmp/adrust/adrust-mcp.tar.gz
+          tar -xzf /tmp/adrust/adrust-mcp.tar.gz -C /tmp/adrust
+          sudo install -m 0755 /tmp/adrust/adrust-mcp /usr/local/bin/adrust-mcp
           adrust-mcp --version
 
       - name: Lint ADRs
